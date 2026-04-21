@@ -37,8 +37,23 @@ LetterOpener.configure do |config|
   # scheme doesn't work for you.
   # Default value is blank
   config.file_uri_scheme = 'file://///wsl$/Ubuntu-18.04'
+
+  # Storage adapter selection (NEW in v2.0)
+  # Choose between :file_system (default), :database, or :redis
+  config.storage_adapter = :file_system
+  config.storage_adapter_options = {}
 end
 ```
+
+#### Storage Adapters
+
+Letter Opener now supports multiple storage backends:
+
+- **File System** (default): Stores emails as HTML files
+- **Database**: Stores emails in a database using ActiveRecord
+- **Redis**: Stores emails in Redis for fast, temporary storage
+
+See [STORAGE_ADAPTERS.md](STORAGE_ADAPTERS.md) for detailed configuration and usage examples.
 
 ## Non Rails Setup
 

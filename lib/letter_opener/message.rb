@@ -5,9 +5,20 @@ require "uri"
 
 module LetterOpener
   class Message
-    attr_reader :mail
+    attr_reader :mail, :storage_adapter
 
     def self.rendered_messages(mail, options = {})
+      # For backwards compatibility: if no location or message_id provided,
+      # use default location and generate a temporary message_id
+      if !options[:location] && !options[:message_id]
+        default_location = LetterOpener.configuration.location
+        if default_location
+          require 'digest/sha1'
+          temp_message_id = "#{Time.now.to_f.to_s.tr('.', '_')}_#{Digest::SHA1.hexdigest(mail.to_s)[0..6]}"
+          options = options.merge(location: File.join(default_location, temp_message_id))
+        end
+      end
+
       messages = []
       messages << new(mail, options.merge(part: mail.html_part)) if mail.html_part
       messages << new(mail, options.merge(part: mail.text_part)) if mail.text_part
@@ -20,37 +31,63 @@ module LetterOpener
 
     def initialize(mail, options = {})
       @mail = mail
-      @location = options[:location] || LetterOpener.configuration.location
       @part = options[:part]
       @template = options[:message_template] || LetterOpener.configuration.message_template
-      @attachments = []
 
-      raise ArgumentError, ERROR_MSG % 'options[:location]' unless @location
+      # Support legacy location parameter for backwards compatibility
+      if options[:location] && !options[:message_id]
+        # Legacy mode: extract message_id from location path
+        @location = options[:location]
+        @message_id = File.basename(@location)
+        # Create FileSystem adapter for backwards compatibility
+        @storage_adapter = LetterOpener::StorageAdapters::FileSystem.new(
+          location: File.dirname(@location)
+        )
+      else
+        @message_id = options[:message_id]
+        @storage_adapter = options[:storage_adapter] || LetterOpener.configuration.storage_adapter_instance
+        @location = nil
+      end
+
+      @attachments = []
+      @processed_attachments = {}
+
+      raise ArgumentError, ERROR_MSG % 'options[:message_id] or options[:location]' unless @message_id
+      raise ArgumentError, ERROR_MSG % 'options[:storage_adapter]' unless @storage_adapter
       raise ArgumentError, ERROR_MSG % 'options[:message_template]' unless @template
     end
 
     def render
-      FileUtils.mkdir_p(@location)
-
+      # Process attachments first
       if mail.attachments.any?
-        attachments_dir = File.join(@location, 'attachments')
-        FileUtils.mkdir_p(attachments_dir)
         mail.attachments.each do |attachment|
           filename = attachment_filename(attachment)
-          path = File.join(attachments_dir, filename)
 
-          unless File.exist?(path) # true if other parts have already been rendered
-            File.open(path, 'wb') { |f| f.write(attachment.body.raw_source) }
+          # Save attachment using storage adapter (only once)
+          unless @processed_attachments[filename]
+            attachment_path = @storage_adapter.save_attachment(
+              @message_id,
+              filename,
+              attachment.body.raw_source
+            )
+            @processed_attachments[filename] = true
           end
 
           @attachments << [attachment.filename, "attachments/#{filename}"]
         end
       end
 
-      File.open(filepath, 'w') do |f|
-        f.write ERB.new(template).result(binding)
+      # Render HTML content
+      html_content = ERB.new(template).result(binding)
+
+      # Store message based on type
+      if type == "rich"
+        @storage_adapter.save_message(@message_id, { rich_html: html_content })
+      else
+        @storage_adapter.save_message(@message_id, { plain_html: html_content })
       end
 
+      # Set location on mail object for backwards compatibility
       mail["location_#{type}"] = filepath
     end
 
@@ -59,7 +96,7 @@ module LetterOpener
     end
 
     def filepath
-      File.join(@location, "#{type}.html")
+      @storage_adapter.message_location(@message_id, type)
     end
 
     def content_type

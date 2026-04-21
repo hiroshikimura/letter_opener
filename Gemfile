@@ -8,3 +8,8 @@ if Gem::Version.new(RUBY_VERSION) >= Gem::Version.new("3.1")
 end
 
 gem "rake"
+
+# Optional dependencies for storage adapters (development/testing)
+gem "redis", "~> 5.0", require: false
+gem "activerecord", "~> 7.0", require: false
+gem "sqlite3", "~> 1.4", require: false
