@@ -2,6 +2,7 @@ module LetterOpener
   autoload :Message, "letter_opener/message"
   autoload :DeliveryMethod, "letter_opener/delivery_method"
   autoload :Configuration, "letter_opener/configuration"
+  autoload :StorageAdapter, "letter_opener/storage_adapter"
 
   def self.configuration
     @configuration ||= Configuration.new
